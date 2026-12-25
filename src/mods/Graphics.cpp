@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 
 #include <utility/Module.hpp>
@@ -228,13 +229,28 @@ void Graphics::on_draw_ui() {
 #endif
         mark_custom(m_opt_disable_aa->draw("Disable TAA/FXAA (use none)"));
         mark_custom(m_opt_disable_dynamic_shadows->draw("Disable Dynamic Shadows"));
-        mark_custom(m_opt_variable_framerate->draw("Unlock Framerate (variable, up to 600 FPS)"));
+        mark_custom(m_opt_variable_framerate->draw("Unlock Framerate (variable)"));
+        if (m_opt_variable_framerate->value()) {
+            mark_custom(m_opt_max_fps->draw("Max FPS"));
+        }
 
-        mark_custom(m_opt_render_scale_enable->draw("Override Render Scale"));
-        if (m_opt_render_scale_enable->value()) {
-            mark_custom(m_opt_render_scale->draw("Render Scale (1.0 = native)"));
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Scales the internal 3D render resolution. Lower values improve performance, higher values supersample.");
+        mark_custom(m_opt_dynamic_render_scale->draw("Dynamic Render Scale (Target FPS)"));
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Automatically lowers/raises internal render scale to hold your Target FPS without manual tuning.");
+        }
+        if (m_opt_dynamic_render_scale->value()) {
+            mark_custom(m_opt_drs_target_fps->draw("DRS Target FPS"));
+            mark_custom(m_opt_drs_min_scale->draw("DRS Min Scale"));
+            mark_custom(m_opt_drs_max_scale->draw("DRS Max Scale"));
+            const float smoothed_fps = m_drs_smoothed_frame_ms > 0.01f ? (1000.0f / m_drs_smoothed_frame_ms) : 0.0f;
+            ImGui::Text("Current Dynamic Scale: %.2fx (%.1f FPS)", m_drs_current_scale, smoothed_fps);
+        } else {
+            mark_custom(m_opt_render_scale_enable->draw("Override Render Scale"));
+            if (m_opt_render_scale_enable->value()) {
+                mark_custom(m_opt_render_scale->draw("Render Scale (1.0 = native)"));
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Scales the internal 3D render resolution. Lower values improve performance, higher values supersample.");
+                }
             }
         }
 
@@ -354,34 +370,89 @@ void Graphics::apply_optimization_preset(int32_t preset) {
         return;
     }
 
-    // 1 = Performance, 2 = Balanced, 3 = Quality (everything back to defaults).
-    const bool reduce = preset == 1 || preset == 2;
+    // 1 = Performance (aggressive), 2 = Balanced (light post-process cuts,
+    // keeps AA/shadows/VSync/native scale), 3 = Quality (everything restored).
     const bool performance = preset == 1;
+    const bool balanced = preset == 2;
+    const bool post_fx_off = performance || balanced;
 
-    m_opt_disable_motion_blur->value() = reduce;
-    m_opt_disable_lens_flare->value() = reduce;
-    m_opt_disable_lens_distortion->value() = reduce;
-    m_opt_volumetrics_low->value() = reduce;
-    m_opt_disable_vsync->value() = reduce;
-    m_opt_disable_aa->value() = reduce;
+    m_opt_disable_motion_blur->value() = post_fx_off;
+    m_opt_disable_lens_flare->value() = post_fx_off;
+    m_opt_disable_lens_distortion->value() = post_fx_off;
+    m_opt_volumetrics_low->value() = post_fx_off;
+    m_opt_disable_vsync->value() = performance;
+    m_opt_disable_aa->value() = performance;
     m_opt_disable_dynamic_shadows->value() = performance;
-    m_opt_variable_framerate->value() = reduce;
+    m_opt_variable_framerate->value() = performance;
+    if (performance) {
+        m_opt_max_fps->value() = 600.0f;
+    }
     m_opt_render_scale_enable->value() = performance;
     m_opt_render_scale->value() = performance ? 0.75f : 1.0f;
+    m_opt_dynamic_render_scale->value() = false;
 }
 
-void Graphics::apply_render_scale(bool enabled, float scale, bool changed) {
+float Graphics::update_dynamic_render_scale() {
+    const auto now = std::chrono::steady_clock::now();
+    const float min_scale = std::clamp(m_opt_drs_min_scale->value(), 0.25f, 1.0f);
+    const float max_scale = std::max(min_scale, std::clamp(m_opt_drs_max_scale->value(), 0.50f, 2.0f));
+    const float target_fps = std::clamp(m_opt_drs_target_fps->value(), 30.0f, 240.0f);
+    const float target_ms = 1000.0f / target_fps;
+
+    if (!m_drs_initialized) {
+        m_drs_initialized = true;
+        m_drs_current_scale = std::clamp(max_scale, min_scale, max_scale);
+        m_drs_smoothed_frame_ms = target_ms;
+        m_drs_last_frame_time = now;
+        m_drs_last_adjust_time = now;
+        return m_drs_current_scale;
+    }
+
+    const float dt_ms = std::chrono::duration<float, std::milli>(now - m_drs_last_frame_time).count();
+    m_drs_last_frame_time = now;
+
+    // Ignore loading spikes, pauses, and alt-tab freezes.
+    if (dt_ms > 0.1f && dt_ms < 250.0f) {
+        m_drs_smoothed_frame_ms = m_drs_smoothed_frame_ms * 0.90f + dt_ms * 0.10f;
+    }
+
+    m_drs_current_scale = std::clamp(m_drs_current_scale, min_scale, max_scale);
+
+    // Adjust on a conservative cooldown with quantized 0.05x steps and hysteresis
+    // so DX12 does not thrash render-target recreation multiple times per second.
+    const float since_adjust_ms = std::chrono::duration<float, std::milli>(now - m_drs_last_adjust_time).count();
+    if (since_adjust_ms >= 1200.0f) {
+        m_drs_last_adjust_time = now;
+
+        if (m_drs_smoothed_frame_ms > target_ms * 1.05f) {
+            const float overshoot = (m_drs_smoothed_frame_ms - target_ms) / target_ms;
+            const float step = overshoot > 0.35f ? 0.10f : 0.05f;
+            m_drs_current_scale = std::max(min_scale, m_drs_current_scale - step);
+        } else if (m_drs_smoothed_frame_ms < target_ms * 0.85f) {
+            m_drs_current_scale = std::min(max_scale, m_drs_current_scale + 0.05f);
+        }
+
+        // Quantize to 0.05 increments to avoid unnecessary resource reallocations.
+        m_drs_current_scale = std::clamp(std::round(m_drs_current_scale * 20.0f) / 20.0f, min_scale, max_scale);
+    }
+
+    return m_drs_current_scale;
+}
+
+bool Graphics::apply_render_scale(bool enabled, float scale, bool changed) {
     auto& original = m_original_render_settings;
 
     // Nothing to restore if the override was never used.
     if (!enabled && !original.render_scale) {
-        return;
+        return true;
     }
+
+    const float clamped_scale = std::clamp(scale, 0.25f, 2.0f);
 
     static auto render_output_t = sdk::find_type_definition("via.render.RenderOutput");
 
     if (render_output_t == nullptr) {
-        return;
+        return false;
     }
 
     static auto get_image_quality = render_output_t->get_method("get_ImageQuality");
@@ -394,20 +465,20 @@ void Graphics::apply_render_scale(bool enabled, float scale, bool changed) {
             spdlog::warn("[Graphics] Render scale is not supported by this game build");
             warned = true;
         }
-        return;
+        return true;
     }
 
     auto camera = sdk::get_primary_camera();
 
     if (camera == nullptr) {
-        return;
+        return false;
     }
 
     static auto render_output_tt = render_output_t->get_type();
     auto render_output = utility::re_component::find(camera, render_output_tt);
 
     if (render_output == nullptr) {
-        return;
+        return false;
     }
 
     auto context = sdk::get_thread_context();
@@ -415,26 +486,25 @@ void Graphics::apply_render_scale(bool enabled, float scale, bool changed) {
     if (!enabled) {
         // Restore the value captured before the override was enabled. This is
         // retried until a camera is available, so it also works from menus.
-        if (get_image_quality == nullptr) {
-            if (!changed) {
-                return;
-            }
-        } else if (std::fabs(get_image_quality->call<float>(context, render_output) - *original.render_scale) <= 0.001f) {
-            return;
+        const float restore_value = *original.render_scale;
+        if (get_image_quality == nullptr || std::fabs(get_image_quality->call<float>(context, render_output) - restore_value) > 0.001f) {
+            set_image_quality->call<void>(context, render_output, restore_value);
         }
 
-        set_image_quality->call<void>(context, render_output, *original.render_scale);
-
-        if (changed) {
-            spdlog::info("[Graphics] Render scale restored to {:.2f}", *original.render_scale);
-        }
-
-        return;
+        original.render_scale.reset();
+        spdlog::info("[Graphics] Render scale restored to {:.2f}", restore_value);
+        return true;
     }
 
     if (!original.render_scale) {
         if (get_image_quality != nullptr) {
-            original.render_scale = get_image_quality->call<float>(context, render_output);
+            const float detected = get_image_quality->call<float>(context, render_output);
+            // Ignore dummy/startup cameras (e.g. 0.10 during early init) so we don't
+            // force render-target recreation before the real game camera is ready.
+            if (!std::isfinite(detected) || detected < 0.25f || detected > 4.0f) {
+                return false;
+            }
+            original.render_scale = detected;
         } else {
             // No getter available; assume the native scale so it can still be restored.
             original.render_scale = 1.0f;
@@ -448,19 +518,45 @@ void Graphics::apply_render_scale(bool enabled, float scale, bool changed) {
     if (!changed && get_image_quality != nullptr) {
         const auto current_scale = get_image_quality->call<float>(context, render_output);
 
-        if (std::fabs(current_scale - scale) <= 0.001f) {
-            return;
+        if (std::fabs(current_scale - clamped_scale) <= 0.001f) {
+            return true;
         }
     }
 
-    set_image_quality->call<void>(context, render_output, scale);
+    set_image_quality->call<void>(context, render_output, clamped_scale);
 
     if (changed) {
-        spdlog::info("[Graphics] Render scale set to {:.2f}", scale);
+        spdlog::info("[Graphics] Render scale set to {:.2f}", clamped_scale);
     }
+
+    return true;
 }
 
 void Graphics::apply_optimization_options() {
+    const bool drs_enabled = m_opt_dynamic_render_scale->value();
+    bool render_scale_enable = false;
+    float render_scale = 1.0f;
+
+    if (drs_enabled) {
+        render_scale_enable = true;
+        render_scale = update_dynamic_render_scale();
+    } else {
+        m_drs_initialized = false;
+        m_drs_smoothed_frame_ms = 0.0f;
+        render_scale_enable = m_opt_render_scale_enable->value();
+        render_scale = std::clamp(m_opt_render_scale->value(), 0.25f, 2.0f);
+    }
+
+    const bool render_scale_changed = render_scale_enable != m_last_render_scale_enable
+        || std::fabs(render_scale - m_last_render_scale) > 0.005f;
+
+    // Render scale uses the camera render output instead of RenderConfig, so it
+    // tracks its own state independently of RenderConfig availability.
+    if (apply_render_scale(render_scale_enable, render_scale, render_scale_changed)) {
+        m_last_render_scale_enable = render_scale_enable;
+        m_last_render_scale = render_scale;
+    }
+
     OptimizationState current{
         m_opt_disable_motion_blur->value(),
         m_opt_disable_lens_flare->value(),
@@ -470,23 +566,15 @@ void Graphics::apply_optimization_options() {
         m_opt_disable_aa->value(),
         m_opt_disable_dynamic_shadows->value(),
         m_opt_variable_framerate->value(),
-        m_opt_render_scale_enable->value(),
-        m_opt_render_scale->value(),
+        std::clamp(m_opt_max_fps->value(), 60.0f, 600.0f),
     };
-
-    const bool render_scale_changed = current.render_scale_enable != m_last_optimization_state.render_scale_enable
-        || current.render_scale != m_last_optimization_state.render_scale;
-
-    // Render scale uses the camera render output instead of RenderConfig, so it
-    // is handled separately and even before the preset/render config checks.
-    apply_render_scale(current.render_scale_enable, current.render_scale, render_scale_changed);
 
     if (current == m_last_optimization_state && m_optimization_applied_once) {
         // The game can restore its own FPS cap (e.g. after a settings menu).
         // Re-assert it only after the toggle has been fully applied, so the
         // original cap captured below is never overwritten.
-        if (current.variable_framerate && sdk::Application::get_max_fps() < 600.0f) {
-            sdk::Application::set_max_fps(600.0f);
+        if (current.variable_framerate && std::fabs(sdk::Application::get_max_fps() - current.max_fps) > 0.5f) {
+            sdk::Application::set_max_fps(current.max_fps);
         }
         return;
     }
@@ -542,60 +630,64 @@ void Graphics::apply_optimization_options() {
 
     auto& original = m_original_render_settings;
 
-    if (current.disable_motion_blur != prev.disable_motion_blur && get_motion_blur && set_motion_blur) {
-        if (current.disable_motion_blur) {
-            if (!original.motion_blur) {
-                original.motion_blur = get_motion_blur->call<bool>(context, render_config);
-            }
-            set_motion_blur->call<void>(context, render_config, false);
-            spdlog::info("[Graphics] Motion blur disabled");
-        } else if (original.motion_blur) {
-            set_motion_blur->call<void>(context, render_config, *original.motion_blur);
-            spdlog::info("[Graphics] Motion blur restored");
+    const auto warn_missing = [](bool& warned_flag, const char* label) {
+        if (!warned_flag) {
+            spdlog::warn("[Graphics] {} is not supported by this game build", label);
+            warned_flag = true;
         }
-    }
+    };
 
-    if (current.disable_lens_flare != prev.disable_lens_flare && get_lens_flare && set_lens_flare) {
-        if (current.disable_lens_flare) {
-            if (!original.lens_flare) {
-                original.lens_flare = get_lens_flare->call<bool>(context, render_config);
-            }
-            set_lens_flare->call<void>(context, render_config, false);
-            spdlog::info("[Graphics] Lens flare disabled");
-        } else if (original.lens_flare) {
-            set_lens_flare->call<void>(context, render_config, *original.lens_flare);
-            spdlog::info("[Graphics] Lens flare restored");
+    const auto apply_override = [&](bool enable, bool prev_enable, auto& saved, auto* getter, auto* setter, auto override_val, bool& warned_flag, const char* label) {
+        if (enable == prev_enable) {
+            return;
         }
-    }
-
-    if (current.disable_lens_distortion != prev.disable_lens_distortion && get_lens_distortion && set_lens_distortion) {
-        if (current.disable_lens_distortion) {
-            if (!original.lens_distortion) {
-                original.lens_distortion = get_lens_distortion->call<via::render::RenderConfig::LensDistortionSetting>(context, render_config);
+        if (getter == nullptr || setter == nullptr) {
+            if (enable) {
+                warn_missing(warned_flag, label);
             }
-            set_lens_distortion->call<void>(context, render_config, via::render::RenderConfig::LensDistortionSetting::OFF);
-            spdlog::info("[Graphics] Lens distortion disabled");
-        } else if (original.lens_distortion) {
-            set_lens_distortion->call<void>(context, render_config, *original.lens_distortion);
-            spdlog::info("[Graphics] Lens distortion restored");
+            return;
         }
-    }
-
-    if (current.volumetrics_low != prev.volumetrics_low && get_volumetrics && set_volumetrics) {
-        if (current.volumetrics_low) {
-            if (!original.volumetrics) {
-                original.volumetrics = get_volumetrics->call<via::render::RenderConfig::Quality>(context, render_config);
+        using ValueT = std::remove_reference_t<decltype(*saved)>;
+        if (enable) {
+            if (!saved) {
+                saved = getter->template call<ValueT>(context, render_config);
             }
-            set_volumetrics->call<void>(context, render_config, via::render::RenderConfig::Quality::LOW);
-            spdlog::info("[Graphics] Volumetrics quality set to low");
-        } else if (original.volumetrics) {
-            set_volumetrics->call<void>(context, render_config, *original.volumetrics);
-            spdlog::info("[Graphics] Volumetrics quality restored");
+            setter->template call<void>(context, render_config, override_val);
+            spdlog::info("[Graphics] {} override applied", label);
+        } else if (saved) {
+            setter->template call<void>(context, render_config, *saved);
+            saved.reset();
+            spdlog::info("[Graphics] {} restored", label);
         }
-    }
+    };
 
-    if (current.disable_vsync != prev.disable_vsync && set_vsync) {
-        if (current.disable_vsync) {
+    static bool warned_motion_blur = false;
+    static bool warned_lens_flare = false;
+    static bool warned_lens_distortion = false;
+    static bool warned_volumetrics = false;
+    static bool warned_vsync = false;
+    static bool warned_aa = false;
+    static bool warned_shadows = false;
+
+    apply_override(current.disable_motion_blur, prev.disable_motion_blur, original.motion_blur,
+        get_motion_blur, set_motion_blur, false, warned_motion_blur, "Motion blur");
+    apply_override(current.disable_lens_flare, prev.disable_lens_flare, original.lens_flare,
+        get_lens_flare, set_lens_flare, false, warned_lens_flare, "Lens flare");
+    apply_override(current.disable_lens_distortion, prev.disable_lens_distortion, original.lens_distortion,
+        get_lens_distortion, set_lens_distortion, via::render::RenderConfig::LensDistortionSetting::OFF, warned_lens_distortion, "Lens distortion");
+    apply_override(current.volumetrics_low, prev.volumetrics_low, original.volumetrics,
+        get_volumetrics, set_volumetrics, via::render::RenderConfig::Quality::LOW, warned_volumetrics, "Volumetrics quality");
+    apply_override(current.disable_aa, prev.disable_aa, original.aa,
+        get_aa, set_aa, via::render::RenderConfig::AntiAliasingType::NONE, warned_aa, "Anti-aliasing");
+    apply_override(current.disable_dynamic_shadows, prev.disable_dynamic_shadows, original.dynamic_shadows,
+        get_shadows, set_shadows, false, warned_shadows, "Dynamic shadows");
+
+    if (current.disable_vsync != prev.disable_vsync) {
+        if (!set_vsync) {
+            if (current.disable_vsync) {
+                warn_missing(warned_vsync, "VSync");
+            }
+        } else if (current.disable_vsync) {
 #ifndef MHRISE
             // get_VSync has expensive code protection in MHRise, so don't read it there.
             if (get_vsync && !original.vsync) {
@@ -606,43 +698,20 @@ void Graphics::apply_optimization_options() {
             spdlog::info("[Graphics] VSync disabled");
         } else if (original.vsync) {
             set_vsync->call<void>(context, render_config, *original.vsync);
+            original.vsync.reset();
             spdlog::info("[Graphics] VSync restored");
         }
 #ifdef MHRISE
         else {
             // Original value can't be read safely in MHRise; assume the common default.
             set_vsync->call<void>(context, render_config, true);
+            spdlog::info("[Graphics] VSync forced back on");
         }
 #endif
     }
 
-    if (current.disable_aa != prev.disable_aa && get_aa && set_aa) {
-        if (current.disable_aa) {
-            if (!original.aa) {
-                original.aa = get_aa->call<via::render::RenderConfig::AntiAliasingType>(context, render_config);
-            }
-            set_aa->call<void>(context, render_config, via::render::RenderConfig::AntiAliasingType::NONE);
-            spdlog::info("[Graphics] TAA/FXAA disabled");
-        } else if (original.aa) {
-            set_aa->call<void>(context, render_config, *original.aa);
-            spdlog::info("[Graphics] Anti-aliasing restored");
-        }
-    }
-
-    if (current.disable_dynamic_shadows != prev.disable_dynamic_shadows && get_shadows && set_shadows) {
-        if (current.disable_dynamic_shadows) {
-            if (!original.dynamic_shadows) {
-                original.dynamic_shadows = get_shadows->call<bool>(context, render_config);
-            }
-            set_shadows->call<void>(context, render_config, false);
-            spdlog::info("[Graphics] Dynamic shadows disabled");
-        } else if (original.dynamic_shadows) {
-            set_shadows->call<void>(context, render_config, *original.dynamic_shadows);
-            spdlog::info("[Graphics] Dynamic shadows restored");
-        }
-    }
-
-    if (current.variable_framerate != prev.variable_framerate) {
+    const bool max_fps_changed = std::fabs(current.max_fps - prev.max_fps) > 0.5f;
+    if (current.variable_framerate != prev.variable_framerate || (current.variable_framerate && max_fps_changed)) {
         if (current.variable_framerate) {
             if (get_framerate && set_framerate) {
                 if (!original.framerate) {
@@ -653,17 +722,19 @@ void Graphics::apply_optimization_options() {
                 }
             }
 
-            original.max_fps = sdk::Application::get_max_fps();
-            if (*original.max_fps < 600.0f) {
-                sdk::Application::set_max_fps(600.0f);
+            if (!original.max_fps) {
+                original.max_fps = sdk::Application::get_max_fps();
             }
-            spdlog::info("[Graphics] Framerate unlocked");
+            sdk::Application::set_max_fps(current.max_fps);
+            spdlog::info("[Graphics] Framerate unlocked (cap: {:.0f} FPS)", current.max_fps);
         } else {
             if (set_framerate && original.framerate) {
                 set_framerate->call<void>(context, render_config, *original.framerate);
+                original.framerate.reset();
             }
             if (original.max_fps) {
                 sdk::Application::set_max_fps(*original.max_fps);
+                original.max_fps.reset();
             }
             spdlog::info("[Graphics] Framerate setting restored");
         }

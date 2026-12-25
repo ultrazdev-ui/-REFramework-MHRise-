@@ -3,7 +3,6 @@ setlocal EnableExtensions
 set "ROOT=%~dp0"
 set "BUILD=%ROOT%build_msvc"
 set "OUT=%ROOT%out"
-set "NINJA_DIR=C:\Users\ultraz\.local\share\retcomm\toolchains\cmake-clang-v1\latest\bin"
 
 rem --- Locate Visual Studio / Build Tools with the C++ workload ---
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -31,14 +30,30 @@ if not defined VCVARS (
 
 call "%VCVARS%" || exit /b 1
 where cl >nul 2>&1 || (echo ERROR: cl.exe not found after vcvars64.bat & exit /b 1)
-if not exist "%NINJA_DIR%\ninja.exe" (echo ERROR: ninja.exe not found & exit /b 1)
+
+rem --- Locate Ninja (PATH first, then Visual Studio bundled Ninja) ---
+set "NINJA_EXE="
+for /f "usebackq tokens=*" %%i in (`where ninja 2^>nul`) do (
+    if not defined NINJA_EXE set "NINJA_EXE=%%i"
+)
+if not defined NINJA_EXE if defined VSINSTALL (
+    if exist "%VSINSTALL%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe" (
+        set "NINJA_EXE=%VSINSTALL%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
+    )
+)
+if not defined NINJA_EXE (
+    echo ERROR: ninja.exe not found in PATH or Visual Studio installation.
+    echo Install Ninja or the Visual Studio CMake tools component, then try again.
+    exit /b 1
+)
 
 rem --- Configure (fresh directory; CMakeLists.txt is already generated, skip cmkr) ---
 cmake -S "%ROOT%." -B "%BUILD%" -G Ninja ^
     -DCMAKE_C_COMPILER=cl ^
     -DCMAKE_CXX_COMPILER=cl ^
     -DCMAKE_BUILD_TYPE=Release ^
-    -DCMAKE_MAKE_PROGRAM="%NINJA_DIR%\ninja.exe" ^
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ^
+    -DCMAKE_MAKE_PROGRAM="%NINJA_EXE%" ^
     -DCMKR_SKIP_GENERATION=ON ^
     -DDEVELOPER_MODE=OFF || exit /b 1
 

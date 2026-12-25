@@ -1,68 +1,34 @@
-# REFramework [![Build status](https://github.com/praydog/reframework/actions/workflows/dev-release.yml/badge.svg)](https://github.com/praydog/REFramework-nightly/releases)
-A mod framework, scripting platform, and modding tool for RE Engine games. Inspired by and uses code from [Kanan](https://github.com/cursey/kanan-new)
+# REFramework — Monster Hunter Rise Optimization Build
+
+Custom build of [REFramework](https://github.com/praydog/REFramework) 1.5.9.1 with experimental performance and render-scale controls for **Monster Hunter Rise**.
+
+For full details on the added options and presets, see [MHRISE_OPTIMIZATIONS.md](MHRISE_OPTIMIZATIONS.md).
 
 ## Installation
-The last stable build can be downloaded from the [Releases](https://github.com/praydog/REFramework/releases) page.
 
-For newer builds, check out the [Nightly Developer Builds](https://github.com/praydog/REFramework-nightly/releases)
+1. Download `dinput8.dll` from the latest [Release](https://github.com/ultrazdev-ui/-REFramework-MHRise-/releases).
+2. Copy `dinput8.dll` into your Monster Hunter Rise game folder (next to `MonsterHunterRise.exe`).
+3. On Linux/Proton, add the Steam launch option:
+   `WINEDLLOVERRIDES="dinput8.dll=n,b" %command%`
+4. In-game, open the REFramework overlay and go to **Graphics > Performance Tweaks (Optimization)**.
 
-### Non-VR
-* Extract only the `dinput8.dll` from the zip file into your game folder.
+## Building
 
-### VR
-* Install SteamVR (unless you're using OpenXR on a supported headset)
-* Extract the whole zip file into your corresponding game folder.
+Requires Visual Studio 2022 (or Build Tools) with the **Desktop development with C++** workload and Ninja (either on `PATH` or installed via Visual Studio's CMake tools).
 
-[VR Troubleshooting/FAQ](https://github.com/praydog/REFramework/wiki/VR-Troubleshooting)
+```bat
+build_mhrise_msvc.bat
+```
 
-### Proton/Linux
-Add the launch option `WINEDLLOVERRIDES="dinput8.dll=n,b" %command%` to your game through Steam's properties after extraction.
+The compiled DLL is written to `out\dinput8.dll` (ignored by git).
 
-Example game folder: G:\SteamLibrary\steamapps\common\RESIDENT EVIL 2 BIOHAZARD RE2
+## Added Features
 
-Supports both DirectX 11 and DirectX 12.
+- **Presets:** `Custom`, `Performance`, `Balanced`, `Quality`
+- **Post-processing toggles:** Motion Blur, Lens Flare, Lens Distortion, Volumetrics Quality
+- **Rendering & framerate:** VSync toggle, Anti-Aliasing (TAA/FXAA) toggle, Dynamic Shadows toggle, Variable Framerate unlock with configurable **Max FPS** (`60–600`)
+- **Render Scale override:** manual `0.25x–2.0x` or **Dynamic Render Scale (Target FPS)** (`30–240` FPS target, configurable min/max scale) via `via.render.RenderOutput.get/set_ImageQuality`
 
-## Included Mods
-* Lua Scripting API & Plugin System (All games, check out the [Wiki](https://cursey.github.io/reframework-book/))
-* VR
-  * Generic 6DOF VR support for all games
-  * Motion controls for RE2/RE3/RE7/RE8
-* First Person (RE2, RE3)
-* Manual Flashlight (RE2, RE3, RE8)
-* Free Camera (All games)
-* Scene Timescale (All games)
-* FOV Slider (All games)
-* Vignette Disabler (All games)
-* Ultrawide/Aspect Ratio fixes (All games)
-* GUI Hider/Disabler (All games)
+## Credits
 
-## Included Fixes
-* RE8 Startup Crash
-* RE8 Stutters (killing enemies, taking damage, etc...)
-* MHRise/RE8 crashes related to third party DLLs
-
-## Included Tools (Developer Mode)
-* Game Objects Display
-* Object Explorer
-
-## Supported Games
-* Resident Evil 2
-* Resident Evil 3
-* Resident Evil 4
-* Resident Evil 7
-* Resident Evil Village
-* Devil May Cry 5
-* Street Fighter 6
-* Monster Hunter Rise
-* Monster Hunter Wilds
-* Dragon's Dogma 2
-* Ghosts 'n Goblins Resurrection (Using RE8 build)
-* Apollo Justice: Ace Attorney Trilogy (Using DD2 build)
-* Kunitsu-Gami: Path of the Goddess (Using DD2 build)
-
-## Thanks
-[SkacikPL](https://github.com/SkacikPL) for originally creating the Manual Flashlight mod.
-
-[cursey](https://github.com/cursey/) for helping develop the VR component and the scripting system.
-
-[The Hitchhiker](https://github.com/youwereeatenbyalid/) and [alphaZomega](https://github.com/alphazolam) for the great help stress testing, creating scripts for the scripting system, and helpful suggestions.
+Based on [REFramework](https://github.com/praydog/REFramework) by praydog, cursey, and contributors. Licensed under the [MIT License](LICENSE).

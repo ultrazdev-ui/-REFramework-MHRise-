@@ -192,8 +192,13 @@ private:
     const ModToggle::Ptr m_opt_disable_aa{ ModToggle::create(generate_name("OptDisableAA"), false) };
     const ModToggle::Ptr m_opt_disable_dynamic_shadows{ ModToggle::create(generate_name("OptDisableDynamicShadows"), false) };
     const ModToggle::Ptr m_opt_variable_framerate{ ModToggle::create(generate_name("OptVariableFramerate"), false) };
+    const ModSlider::Ptr m_opt_max_fps{ ModSlider::create(generate_name("OptMaxFPS"), 60.0f, 600.0f, 600.0f) };
     const ModToggle::Ptr m_opt_render_scale_enable{ ModToggle::create(generate_name("OptRenderScaleEnable"), false) };
     const ModSlider::Ptr m_opt_render_scale{ ModSlider::create(generate_name("OptRenderScale"), 0.25f, 2.0f, 1.0f) };
+    const ModToggle::Ptr m_opt_dynamic_render_scale{ ModToggle::create(generate_name("OptDynamicRenderScale"), false) };
+    const ModSlider::Ptr m_opt_drs_target_fps{ ModSlider::create(generate_name("OptDRSTargetFPS"), 30.0f, 240.0f, 60.0f) };
+    const ModSlider::Ptr m_opt_drs_min_scale{ ModSlider::create(generate_name("OptDRSMinScale"), 0.25f, 1.0f, 0.60f) };
+    const ModSlider::Ptr m_opt_drs_max_scale{ ModSlider::create(generate_name("OptDRSMaxScale"), 0.50f, 2.0f, 1.00f) };
 
     static const inline std::vector<std::string> s_optimization_presets {
         "Custom", "Performance", "Balanced", "Quality"
@@ -209,13 +214,19 @@ private:
         bool disable_aa{};
         bool disable_dynamic_shadows{};
         bool variable_framerate{};
-        bool render_scale_enable{};
-        float render_scale{ 1.0f };
+        float max_fps{ 600.0f };
 
         bool operator==(const OptimizationState&) const = default;
     };
 
     OptimizationState m_last_optimization_state{};
+    bool m_last_render_scale_enable{ false };
+    float m_last_render_scale{ 1.0f };
+    bool m_drs_initialized{ false };
+    float m_drs_current_scale{ 1.0f };
+    float m_drs_smoothed_frame_ms{ 0.0f };
+    std::chrono::steady_clock::time_point m_drs_last_frame_time{};
+    std::chrono::steady_clock::time_point m_drs_last_adjust_time{};
     int32_t m_applied_optimization_preset{ 0 };
     bool m_optimization_applied_once{ false };
 
@@ -237,7 +248,8 @@ private:
 
     void apply_optimization_options();
     void apply_optimization_preset(int32_t preset);
-    void apply_render_scale(bool enabled, float scale, bool changed);
+    float update_dynamic_render_scale();
+    bool apply_render_scale(bool enabled, float scale, bool changed);
 
     const ModKey::Ptr m_disable_gui_key{ ModKey::create(generate_name("DisableGUIKey")) };
 
@@ -354,8 +366,13 @@ private:
         *m_opt_disable_aa,
         *m_opt_disable_dynamic_shadows,
         *m_opt_variable_framerate,
+        *m_opt_max_fps,
         *m_opt_render_scale_enable,
         *m_opt_render_scale,
+        *m_opt_dynamic_render_scale,
+        *m_opt_drs_target_fps,
+        *m_opt_drs_min_scale,
+        *m_opt_drs_max_scale,
 
 #if TDB_VER >= 69
         *m_shader_playground,

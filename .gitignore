@@ -2,6 +2,7 @@
 .vscode/
 build/
 build_msvc/
+out/
 build_mingw/
 build64_all/
 build64/
