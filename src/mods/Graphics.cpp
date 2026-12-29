@@ -206,9 +206,47 @@ void Graphics::on_draw_ui() {
 
     ImGui::SetNextItemOpen(true, ImGuiCond_::ImGuiCond_Once);
     if (ImGui::TreeNode("Performance Tweaks (Optimization)")) {
+        constexpr ImVec4 kamura_gold{0.83f, 0.64f, 0.30f, 1.00f};
+        constexpr ImVec4 ivory_dim{0.64f, 0.60f, 0.54f, 1.00f};
+
+        const float live_fps = ImGui::GetIO().Framerate;
+        const float live_ms = live_fps > 0.1f ? (1000.0f / live_fps) : 0.0f;
+        const bool drs_on = m_opt_dynamic_render_scale->value();
+        const bool manual_scale_on = !drs_on && m_opt_render_scale_enable->value();
+
+        // Compact live telemetry banner
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.11f, 0.10f, 0.095f, 0.95f});
+        if (ImGui::BeginChild("MHROptStatusBar", ImVec2(0.0f, 34.0f), true, ImGuiWindowFlags_NoScrollbar)) {
+            ImGui::TextColored(kamura_gold, "%.0f FPS", live_fps);
+            ImGui::SameLine();
+            ImGui::TextColored(ivory_dim, "(%.1f ms)", live_ms);
+            ImGui::SameLine();
+            ImGui::TextColored(ivory_dim, "|");
+            ImGui::SameLine();
+            if (drs_on) {
+                ImGui::TextColored(kamura_gold, "DRS %.2fx", m_drs_current_scale);
+            } else if (manual_scale_on) {
+                ImGui::TextColored(kamura_gold, "Scale %.2fx", m_opt_render_scale->value());
+            } else {
+                ImGui::TextColored(ivory_dim, "Scale: Native");
+            }
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+
+        // Preset selector + Restore All action
         m_opt_preset->draw("Preset");
-        ImGui::TextWrapped("Choose a preset, then tweak individual options below. Changing an option switches back to Custom.");
-        ImGui::Separator();
+        ImGui::SameLine();
+        if (ImGui::Button("Restore All")) {
+            m_opt_preset->value() = 3; // Quality (restores defaults)
+            apply_optimization_preset(3);
+            m_applied_optimization_preset = 3;
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Turns off all optimization overrides and restores the game's original settings.");
+        }
+        ImGui::TextColored(ivory_dim, "Changing any individual option switches Preset to Custom.");
+        ImGui::Spacing();
 
         // Any manual change means the user is no longer using a preset.
         const auto mark_custom = [this](bool changed) {
@@ -217,44 +255,73 @@ void Graphics::on_draw_ui() {
             }
         };
 
-        mark_custom(m_opt_disable_motion_blur->draw("Disable Motion Blur"));
-        mark_custom(m_opt_disable_lens_flare->draw("Disable Lens Flare"));
-        mark_custom(m_opt_disable_lens_distortion->draw("Disable Lens Distortion"));
-        mark_custom(m_opt_volumetrics_low->draw("Force Volumetrics Quality Low"));
-        mark_custom(m_opt_disable_vsync->draw("Disable VSync"));
-#ifdef MHRISE
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("In Monster Hunter Rise the VSync state can't be read safely. Turning this off forces VSync back on.");
-        }
-#endif
-        mark_custom(m_opt_disable_aa->draw("Disable TAA/FXAA (use none)"));
-        mark_custom(m_opt_disable_dynamic_shadows->draw("Disable Dynamic Shadows"));
-        mark_custom(m_opt_variable_framerate->draw("Unlock Framerate (variable)"));
-        if (m_opt_variable_framerate->value()) {
-            mark_custom(m_opt_max_fps->draw("Max FPS"));
-        }
-
-        mark_custom(m_opt_dynamic_render_scale->draw("Dynamic Render Scale (Target FPS)"));
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Automatically lowers/raises internal render scale to hold your Target FPS without manual tuning.");
-        }
-        if (m_opt_dynamic_render_scale->value()) {
-            mark_custom(m_opt_drs_target_fps->draw("DRS Target FPS"));
-            mark_custom(m_opt_drs_min_scale->draw("DRS Min Scale"));
-            mark_custom(m_opt_drs_max_scale->draw("DRS Max Scale"));
-            const float smoothed_fps = m_drs_smoothed_frame_ms > 0.01f ? (1000.0f / m_drs_smoothed_frame_ms) : 0.0f;
-            ImGui::Text("Current Dynamic Scale: %.2fx (%.1f FPS)", m_drs_current_scale, smoothed_fps);
-        } else {
-            mark_custom(m_opt_render_scale_enable->draw("Override Render Scale"));
-            if (m_opt_render_scale_enable->value()) {
-                mark_custom(m_opt_render_scale->draw("Render Scale (1.0 = native)"));
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Scales the internal 3D render resolution. Lower values improve performance, higher values supersample.");
-                }
+        if (ImGui::BeginTabBar("MHROptTabs", ImGuiTabBarFlags_None)) {
+            if (ImGui::BeginTabItem("Post-FX")) {
+                ImGui::Spacing();
+                mark_custom(m_opt_disable_motion_blur->draw("Disable Motion Blur"));
+                mark_custom(m_opt_disable_lens_flare->draw("Disable Lens Flare"));
+                mark_custom(m_opt_disable_lens_distortion->draw("Disable Lens Distortion"));
+                mark_custom(m_opt_volumetrics_low->draw("Force Volumetrics Quality Low"));
+                ImGui::Spacing();
+                ImGui::EndTabItem();
             }
+
+            if (ImGui::BeginTabItem("Render / FPS")) {
+                ImGui::Spacing();
+                mark_custom(m_opt_disable_vsync->draw("Disable VSync"));
+#ifdef MHRISE
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("In Monster Hunter Rise the VSync state can't be read safely. Turning this off forces VSync back on.");
+                }
+#endif
+                mark_custom(m_opt_disable_aa->draw("Disable TAA/FXAA (use none)"));
+                mark_custom(m_opt_disable_dynamic_shadows->draw("Disable Dynamic Shadows"));
+                ImGui::Separator();
+                mark_custom(m_opt_variable_framerate->draw("Unlock Framerate (variable)"));
+                if (m_opt_variable_framerate->value()) {
+                    mark_custom(m_opt_max_fps->draw("Max FPS"));
+                }
+                ImGui::Spacing();
+                ImGui::EndTabItem();
+            }
+
+            if (ImGui::BeginTabItem("Scaling")) {
+                ImGui::Spacing();
+                mark_custom(m_opt_dynamic_render_scale->draw("Dynamic Render Scale (Target FPS)"));
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Automatically lowers/raises internal render scale to hold your Target FPS (1.2s cooldown, 0.05x steps for DX12 stability).");
+                }
+
+                if (m_opt_dynamic_render_scale->value()) {
+                    mark_custom(m_opt_drs_target_fps->draw("DRS Target FPS"));
+                    mark_custom(m_opt_drs_min_scale->draw("DRS Min Scale"));
+                    mark_custom(m_opt_drs_max_scale->draw("DRS Max Scale"));
+
+                    const float min_s = std::clamp(m_opt_drs_min_scale->value(), 0.25f, 1.0f);
+                    const float max_s = std::max(min_s + 0.001f, std::clamp(m_opt_drs_max_scale->value(), 0.50f, 2.0f));
+                    const float norm = std::clamp((m_drs_current_scale - min_s) / (max_s - min_s), 0.0f, 1.0f);
+                    const float smoothed_fps = m_drs_smoothed_frame_ms > 0.01f ? (1000.0f / m_drs_smoothed_frame_ms) : 0.0f;
+
+                    char overlay[64];
+                    std::snprintf(overlay, sizeof(overlay), "%.2fx  (%.1f FPS avg)", m_drs_current_scale, smoothed_fps);
+                    ImGui::ProgressBar(norm, ImVec2(-1.0f, 0.0f), overlay);
+                } else {
+                    mark_custom(m_opt_render_scale_enable->draw("Override Render Scale"));
+                    if (m_opt_render_scale_enable->value()) {
+                        mark_custom(m_opt_render_scale->draw("Render Scale (1.0 = native)"));
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip("Scales the internal 3D render resolution. Lower values improve performance, higher values supersample.");
+                        }
+                    }
+                }
+                ImGui::Spacing();
+                ImGui::TextColored(ivory_dim, "Note: DLSS/FSR may override internal render scale.");
+                ImGui::EndTabItem();
+            }
+
+            ImGui::EndTabBar();
         }
 
-        ImGui::TextWrapped("Changes apply when supported by the game. Turn a tweak off to restore its original value.");
         ImGui::TreePop();
     }
 

@@ -1669,60 +1669,95 @@ void REFramework::set_imgui_style() noexcept {
     ImGui::StyleColorsDark();
 
     auto& style = ImGui::GetStyle();
-    style.WindowRounding = 0.0f;
-    style.ChildRounding = 0.0f;
-    style.PopupRounding = 0.0f;
-    style.FrameRounding = 0.0f;
-    style.ScrollbarRounding = 2.0f;
-    style.GrabRounding = 0.0f;
-    style.TabRounding = 0.0f;
-    style.WindowBorderSize = 2.0f;
-    style.WindowPadding = ImVec2(2.0f, 0.0f);
+    style.WindowRounding = 6.0f;
+    style.ChildRounding = 4.0f;
+    style.PopupRounding = 4.0f;
+    style.FrameRounding = 4.0f;
+    style.ScrollbarRounding = 4.0f;
+    style.GrabRounding = 4.0f;
+    style.TabRounding = 4.0f;
+    style.WindowBorderSize = 1.0f;
+    style.ChildBorderSize = 1.0f;
+    style.PopupBorderSize = 1.0f;
+    style.FrameBorderSize = 0.0f;
+    style.TabBorderSize = 0.0f;
+    style.WindowPadding = ImVec2(10.0f, 8.0f);
+    style.FramePadding = ImVec2(8.0f, 4.0f);
+    style.ItemSpacing = ImVec2(8.0f, 6.0f);
+    style.ItemInnerSpacing = ImVec2(6.0f, 4.0f);
 
-    auto& colors = ImGui::GetStyle().Colors;
-    // Window BG
-    colors[ImGuiCol_WindowBg] = ImVec4{0.1f, 0.105f, 0.11f, 1.0f};
+    // Monster Hunter Rise / Kamura palette: sumi-ink dark base, ivory text, gold & crimson accents.
+    const ImVec4 gold       {0.83f, 0.64f, 0.30f, 1.00f};
+    const ImVec4 gold_soft  {0.66f, 0.50f, 0.24f, 1.00f};
+    const ImVec4 gold_dim   {0.42f, 0.32f, 0.16f, 0.75f};
+    const ImVec4 crimson    {0.71f, 0.26f, 0.20f, 1.00f};
+    const ImVec4 ink_bg     {0.07f, 0.068f, 0.08f, 0.96f};
+    const ImVec4 ink_child  {0.09f, 0.088f, 0.105f, 0.92f};
+    const ImVec4 ink_frame  {0.14f, 0.135f, 0.16f, 1.00f};
+    const ImVec4 ink_hover  {0.21f, 0.19f, 0.17f, 1.00f};
+    const ImVec4 ivory      {0.94f, 0.91f, 0.85f, 1.00f};
+    const ImVec4 ivory_dim  {0.64f, 0.60f, 0.54f, 1.00f};
 
-    // Navigatation highlight
-    colors[ImGuiCol_NavHighlight] = ImVec4{0.3f, 0.305f, 0.31f, 1.0f};
+    auto& colors = style.Colors;
+    colors[ImGuiCol_Text] = ivory;
+    colors[ImGuiCol_TextDisabled] = ivory_dim;
+    colors[ImGuiCol_WindowBg] = ink_bg;
+    colors[ImGuiCol_ChildBg] = ink_child;
+    colors[ImGuiCol_PopupBg] = ImVec4{0.08f, 0.078f, 0.095f, 0.98f};
+    colors[ImGuiCol_Border] = ImVec4{0.83f, 0.64f, 0.30f, 0.32f};
+    colors[ImGuiCol_BorderShadow] = ImVec4{0.0f, 0.0f, 0.0f, 0.0f};
+    colors[ImGuiCol_Separator] = ImVec4{0.83f, 0.64f, 0.30f, 0.25f};
+    colors[ImGuiCol_SeparatorHovered] = gold_soft;
+    colors[ImGuiCol_SeparatorActive] = gold;
 
-    // Progress Bar
-    colors[ImGuiCol_PlotHistogram] = ImVec4{0.3f, 0.305f, 0.31f, 1.0f};
+    // Navigation & Progress Bar
+    colors[ImGuiCol_NavHighlight] = gold;
+    colors[ImGuiCol_PlotHistogram] = gold;
+    colors[ImGuiCol_PlotHistogramHovered] = ImVec4{0.92f, 0.74f, 0.38f, 1.0f};
+    colors[ImGuiCol_PlotLines] = gold_soft;
 
     // Headers
-    colors[ImGuiCol_Header] = ImVec4{0.2f, 0.205f, 0.21f, 1.0f};
-    colors[ImGuiCol_HeaderHovered] = ImVec4{0.3f, 0.305f, 0.31f, 1.0f};
-    colors[ImGuiCol_HeaderActive] = ImVec4{0.55f, 0.5505f, 0.551f, 1.0f};
+    colors[ImGuiCol_Header] = ImVec4{0.18f, 0.16f, 0.14f, 1.00f};
+    colors[ImGuiCol_HeaderHovered] = gold_dim;
+    colors[ImGuiCol_HeaderActive] = ImVec4{0.58f, 0.43f, 0.20f, 1.00f};
 
     // Buttons
-    colors[ImGuiCol_Button] = ImVec4{0.2f, 0.205f, 0.21f, 1.0f};
-    colors[ImGuiCol_ButtonHovered] = ImVec4{0.3f, 0.305f, 0.31f, 1.0f};
-    colors[ImGuiCol_ButtonActive] = ImVec4{0.55f, 0.5505f, 0.551f, 1.0f};
+    colors[ImGuiCol_Button] = ImVec4{0.18f, 0.16f, 0.14f, 1.00f};
+    colors[ImGuiCol_ButtonHovered] = ImVec4{0.52f, 0.39f, 0.18f, 0.90f};
+    colors[ImGuiCol_ButtonActive] = crimson;
 
-    // Checkbox
-    colors[ImGuiCol_CheckMark] = ImVec4(0.55f, 0.5505f, 0.551f, 1.0f);
+    // Checkbox & Sliders
+    colors[ImGuiCol_CheckMark] = gold;
+    colors[ImGuiCol_SliderGrab] = gold_soft;
+    colors[ImGuiCol_SliderGrabActive] = gold;
 
     // Frame BG
-    colors[ImGuiCol_FrameBg] = ImVec4{0.211f, 0.210f, 0.25f, 1.0f};
-    colors[ImGuiCol_FrameBgHovered] = ImVec4{0.3f, 0.305f, 0.31f, 1.0f};
-    colors[ImGuiCol_FrameBgActive] = ImVec4{0.55f, 0.5505f, 0.551f, 1.0f};
+    colors[ImGuiCol_FrameBg] = ink_frame;
+    colors[ImGuiCol_FrameBgHovered] = ink_hover;
+    colors[ImGuiCol_FrameBgActive] = ImVec4{0.28f, 0.23f, 0.17f, 1.00f};
 
     // Tabs
-    colors[ImGuiCol_Tab] = ImVec4{0.25f, 0.2505f, 0.251f, 1.0f};
-    colors[ImGuiCol_TabHovered] = ImVec4{0.38f, 0.3805f, 0.381f, 1.0f};
-    colors[ImGuiCol_TabActive] = ImVec4{0.28f, 0.2805f, 0.281f, 1.0f};
-    colors[ImGuiCol_TabUnfocused] = ImVec4{0.25f, 0.2505f, 0.251f, 1.0f};
-    colors[ImGuiCol_TabUnfocusedActive] = ImVec4{0.8f, 0.805f, 0.81f, 1.0f};
+    colors[ImGuiCol_Tab] = ImVec4{0.12f, 0.115f, 0.135f, 1.00f};
+    colors[ImGuiCol_TabHovered] = ImVec4{0.50f, 0.37f, 0.17f, 0.90f};
+    colors[ImGuiCol_TabActive] = ImVec4{0.42f, 0.31f, 0.14f, 1.00f};
+    colors[ImGuiCol_TabUnfocused] = ImVec4{0.10f, 0.095f, 0.115f, 1.00f};
+    colors[ImGuiCol_TabUnfocusedActive] = ImVec4{0.26f, 0.20f, 0.11f, 1.00f};
+
+    // Scrollbar
+    colors[ImGuiCol_ScrollbarBg] = ImVec4{0.05f, 0.05f, 0.06f, 0.60f};
+    colors[ImGuiCol_ScrollbarGrab] = ImVec4{0.34f, 0.28f, 0.20f, 0.85f};
+    colors[ImGuiCol_ScrollbarGrabHovered] = gold_soft;
+    colors[ImGuiCol_ScrollbarGrabActive] = gold;
 
     // Resize Grip
-    colors[ImGuiCol_ResizeGrip] = ImVec4{0.2f, 0.205f, 0.21f, 0.0f};
-    colors[ImGuiCol_ResizeGripHovered] = ImVec4{0.3f, 0.305f, 0.31f, 1.0f};
-    colors[ImGuiCol_ResizeGripActive] = ImVec4{0.55f, 0.5505f, 0.551f, 1.0f};
+    colors[ImGuiCol_ResizeGrip] = ImVec4{0.83f, 0.64f, 0.30f, 0.18f};
+    colors[ImGuiCol_ResizeGripHovered] = gold_soft;
+    colors[ImGuiCol_ResizeGripActive] = gold;
 
     // Title
-    colors[ImGuiCol_TitleBg] = ImVec4{0.25f, 0.2505f, 0.251f, 1.0f};
-    colors[ImGuiCol_TitleBgActive] = ImVec4{0.55f, 0.5505f, 0.551f, 1.0f};
-    colors[ImGuiCol_TitleBgCollapsed] = ImVec4{0.25f, 0.2505f, 0.251f, 1.0f};
+    colors[ImGuiCol_TitleBg] = ImVec4{0.09f, 0.085f, 0.10f, 1.00f};
+    colors[ImGuiCol_TitleBgActive] = ImVec4{0.16f, 0.13f, 0.10f, 1.00f};
+    colors[ImGuiCol_TitleBgCollapsed] = ImVec4{0.07f, 0.068f, 0.08f, 0.85f};
 
     // Font
     set_font_size(m_font_size);
